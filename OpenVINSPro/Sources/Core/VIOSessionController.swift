@@ -125,12 +125,12 @@ final class VIOSessionController: ObservableObject {
 
     private var syncStopTimer: Timer?
 
-    // Thread-safe mirrors for LANWebServer
+    // Thread-safe mirrors for LANWebServer (explicitly synchronized by webMirrorLock)
     private let webMirrorLock = NSLock()
-    private var mirrorSnapshotDict: [String: Any] = [:]
-    private var mirrorTrajRows: [[Double]] = []
-    private var mirrorJpeg: Data? = nil
-    private var mirrorJpegSeq: UInt64 = 0
+    private nonisolated(unsafe) var mirrorSnapshotDict: [String: Any] = [:]
+    private nonisolated(unsafe) var mirrorTrajRows: [[Double]] = []
+    private nonisolated(unsafe) var mirrorJpeg: Data? = nil
+    private nonisolated(unsafe) var mirrorJpegSeq: UInt64 = 0
 
     init() {
         refreshSavedTrajs()
@@ -743,9 +743,10 @@ final class VIOSessionController: ObservableObject {
         let intr = [lc.fx, lc.fy, lc.cx, lc.cy].map { NSNumber(value: $0) }
         let dist = [lc.k1, lc.k2, lc.p1, lc.p2].map { NSNumber(value: $0) }
         let lens = selectedLens
+        let localBridge = self.bridge
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let res = self.bridge.solveCamImuCalib(withGyroBias: gb,
+            let res = localBridge.solveCamImuCalib(withGyroBias: gb,
                                                    intrinsics: intr,
                                                    distortion: dist,
                                                    snapToOrtho: false)

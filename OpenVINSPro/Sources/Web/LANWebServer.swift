@@ -171,7 +171,12 @@ final class LANWebServer {
     }
 
     private func streamMjpegLoop(conn: NWConnection, lastSeq: UInt64) {
-        if conn.state == .cancelled || conn.state == .failed { return }
+        switch conn.state {
+        case .cancelled, .failed:
+            return
+        default:
+            break
+        }
         if let (jpg, seq) = controller?.webLatestJpeg(), seq != lastSeq {
             var chunk = Data()
             chunk.append(Data("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: \(jpg.count)\r\n\r\n".utf8))
