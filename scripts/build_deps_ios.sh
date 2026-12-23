@@ -130,6 +130,8 @@ if [ ! -f "$PREFIX/lib/libopencv_core.a" ]; then
     -DWITH_ITT=OFF \
     -DWITH_OPENCL=OFF \
     -DWITH_OPENEXR=OFF \
+    -DWITH_PROTOBUF=OFF -DBUILD_PROTOBUF=OFF \
+    -DBUILD_opencv_dnn=OFF \
     -DWITH_TIFF=OFF \
     -DWITH_WEBP=OFF \
     -DWITH_OPENJPEG=OFF \
@@ -198,9 +200,21 @@ PY
 
   mkdir -p "$PREFIX/lib" "$PREFIX/include/open_vins"
   cp "$BUILD_ROOT/build/open_vins/libov_msckf_lib.a" "$PREFIX/lib/"
-  for sub in ov_core ov_init ov_msckf; do
-    (cd "$BUILD_ROOT/src/open_vins/$sub/src" && find . -type f \( -name '*.h' -o -name '*.hpp' \) -exec rsync -R {} "$PREFIX/include/open_vins/" \;)
-  done
+  python3 - "$BUILD_ROOT/src/open_vins" "$PREFIX/include/open_vins" <<'PY'
+import shutil, sys
+from pathlib import Path
+src_root, dst_root = Path(sys.argv[1]), Path(sys.argv[2])
+cnt = 0
+for sub in ("ov_core", "ov_init", "ov_msckf"):
+    base = src_root / sub / "src"
+    for f in base.rglob("*"):
+        if f.is_file() and f.suffix in (".h", ".hpp"):
+            out = dst_root / f.relative_to(base)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, out)
+            cnt += 1
+print(f"Copied {cnt} OpenVINS header files.")
+PY
 fi
 
 echo "=== VERIFYING BUILT iOS ARM64 STATIC LIBRARIES ==="
