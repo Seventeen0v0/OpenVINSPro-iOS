@@ -1,0 +1,71 @@
+name: Build OpenVINSPro iOS IPA (iPhone 15 Pro)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & install tools (cmake, ninja, xcodegen)
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          brew install cmake ninja xcodegen
+
+      - name: Cache compiled iOS ARM64 C++ dependencies (Eigen, Boost, Ceres, OpenCV, OpenVINS)
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: ThirdParty/ios-arm64
+          key: ios-arm64-deps-v1-${{ hashFiles('scripts/build_deps_ios.sh') }}
+
+      - name: Build OpenVINS + C++ dependencies for iOS ARM64
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: |
+          chmod +x scripts/build_deps_ios.sh
+          ./scripts/build_deps_ios.sh
+
+      - name: Generate Xcode project with XcodeGen
+        run: |
+          xcodegen generate
+          ls -la OpenVINSPro.xcodeproj
+
+      - name: Build Release arm64 OpenVINSPro.app (unsigned for sideloading)
+        run: |
+          xcodebuild \
+            -project OpenVINSPro.xcodeproj \
+            -scheme OpenVINSPro \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned IPA (for Sideloadly / AltStore / SideStore)
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/OpenVINSPro.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -r -9 ../OpenVINSPro-iPhone15Pro-unsigned.ipa Payload)
+          ls -lh build/OpenVINSPro-iPhone15Pro-unsigned.ipa
+
+      - name: Upload unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenVINSPro-iPhone15Pro-unsigned-ipa
+          path: build/OpenVINSPro-iPhone15Pro-unsigned.ipa
+          retention-days: 30

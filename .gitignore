@@ -1,0 +1,10 @@
+# Generated Xcode project & build artifacts
+OpenVINSPro.xcodeproj/
+build/
+DerivedData/
+*.ipa
+*.xcarchive
+*.DS_Store
+
+# Prebuilt third-party iOS ARM64 dependencies (built by scripts/build_deps_ios.sh)
+ThirdParty/

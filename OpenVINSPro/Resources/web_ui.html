@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenVINS Pro 实时 VIO · iPhone 15 Pro</title>
+  <style>
+    :root {
+      --background: #0b0f17;
+      --card: #111827;
+      --card-elev: #172033;
+      --card-border: rgba(148, 163, 184, 0.20);
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --chart-1: #38bdf8;
+      --chart-2: #10b981;
+      --chart-3: #f59e0b;
+      --chart-4: #ef4444;
+      --danger: #ef4444;
+      --success: #10b981;
+    }
+    html.light {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --card-elev: #f1f5f9;
+      --card-border: rgba(15, 23, 42, 0.12);
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #0284c7;
+      --chart-2: #059669;
+      --chart-3: #d97706;
+      --chart-4: #dc2626;
+      --danger: #dc2626;
+      --success: #059669;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 12px 16px 20px; background: var(--background); color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--card-border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 500; border: 1px solid var(--card-border); background: var(--card-elev);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
+    .dot.live { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .dot.wait { background: var(--chart-3); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    button, select {
+      font: inherit; font-size: 12px; border-radius: 7px; padding: 6px 12px; cursor: pointer;
+      border: 1px solid var(--card-border); background: var(--card-elev); color: var(--foreground);
+    }
+    button:hover:not(:disabled) { opacity: 0.88; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-start { background: var(--success); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-stop { background: var(--danger); color: #fff; border-color: transparent; font-weight: 600; }
+    .grid-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+    @media (max-width: 920px) { .grid-main { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 10px; overflow: hidden; }
+    .card-hd {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; border-bottom: 1px solid var(--card-border); font-size: 12px;
+    }
+    .card-title { font-weight: 600; }
+    .muted { color: var(--muted-foreground); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .seg { display: inline-flex; border: 1px solid var(--card-border); border-radius: 7px; overflow: hidden; }
+    .seg button { border: none; border-radius: 0; padding: 4px 10px; background: transparent; }
+    .seg button + button { border-left: 1px solid var(--card-border); }
+    .seg button.active { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+    .canvas-box { position: relative; width: 100%; height: 470px; background: var(--card); }
+    @media (max-width: 920px) { .canvas-box { height: 340px; } }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    canvas:active { cursor: grabbing; }
+    .overlay-tl { position: absolute; top: 10px; left: 12px; font-size: 12px; color: var(--muted-foreground); pointer-events: none; }
+    .overlay-tr { position: absolute; top: 10px; right: 12px; display: flex; gap: 10px; font-size: 12px; color: var(--muted-foreground); pointer-events: none; }
+    .leg { display: inline-flex; align-items: center; gap: 5px; }
+    .leg i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+    .replay-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--card-border); font-size: 12px; }
+    .replay-bar input[type=range] { flex: 1; min-width: 120px; accent-color: var(--primary); cursor: pointer; }
+    .right-col { display: flex; flex-direction: column; gap: 12px; }
+    .cam-wrap { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #05070c; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .cam-wrap img { width: 100%; height: 100%; object-fit: contain; display: none; }
+    .cam-placeholder { color: var(--muted-foreground); font-size: 12px; text-align: center; padding: 16px; }
+    .cam-badge { position: absolute; bottom: 8px; left: 8px; padding: 2px 8px; border-radius: 5px; background: rgba(0,0,0,0.62); color: #f8fafc; font-size: 11px; }
+    .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; }
+    .m-item { padding: 7px 9px; border-radius: 8px; background: var(--card-elev); border: 1px solid var(--card-border); }
+    .m-lbl { font-size: 11px; color: var(--muted-foreground); margin-bottom: 2px; }
+    .m-val { font-size: 14px; font-weight: 600; }
+    .sub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 8px 12px 12px; border-top: 1px solid var(--card-border); font-size: 12px; }
+    .kv { display: flex; justify-content: space-between; gap: 6px; }
+    .kv span:first-child { color: var(--muted-foreground); }
+    label.chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px; color: var(--muted-foreground); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <span>OpenVINS Pro · iPhone 15 Pro</span>
+        <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText">已就绪</span></span>
+      </div>
+      <div class="controls">
+        <button id="btnStart" class="btn-start">▶ 开始</button>
+        <button id="btnStop" class="btn-stop" disabled>■ 结束</button>
+        <button id="btnClear">清空轨迹</button>
+        <select id="selFps"><option value="20" selected>20 Hz</option><option value="30">30 Hz</option><option value="15">15 Hz</option></select>
+        <select id="selHistory"><option value="">历史轨迹回放...</option></select>
+        <button id="btnTheme">☀/☾</button>
+      </div>
+    </div>
+
+    <div class="grid-main">
+      <div class="card">
+        <div class="card-hd">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="card-title">实时轨迹与 6-DoF 姿态</span>
+            <label class="chk"><input type="checkbox" id="chkSlam" checked /> 3D SLAM点</label>
+            <label class="chk"><input type="checkbox" id="chkFollow" /> 视角跟随</label>
+          </div>
+          <div class="seg">
+            <button data-view="3d" class="view-btn active">3D</button>
+            <button data-view="xy" class="view-btn">XY俯视</button>
+            <button data-view="xz" class="view-btn">XZ侧视</button>
+          </div>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas"></canvas>
+          <div class="overlay-tl" id="hint">拖拽旋转 3D 视角 · 滚轮缩放 · 双击重置</div>
+          <div class="overlay-tr">
+            <span class="leg"><i style="background:var(--chart-2)"></i>起点</span>
+            <span class="leg"><i style="background:var(--chart-3)"></i>镜头光轴</span>
+            <span class="leg"><i style="background:var(--chart-1)"></i>SLAM点</span>
+          </div>
+        </div>
+        <div class="replay-bar">
+          <button id="btnReplayPlay" disabled>播放</button>
+          <button id="btnReplaySpeed" class="mono">1.0x</button>
+          <input id="scrubber" type="range" min="0" max="0" value="0" />
+          <span id="timeLabel" class="mono muted">0.0s / 0.0s (0 帧)</span>
+        </div>
+      </div>
+
+      <div class="right-col">
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title">实时图像（iPhone + KLT 特征轨迹）</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span id="camInfo" class="mono muted">640×480</span>
+              <button id="btnCamRot" style="padding:2px 7px;font-size:11px;">↻ 90°</button>
+            </div>
+          </div>
+          <div class="cam-wrap">
+            <img id="camImg" alt="OpenVINS Live Camera" />
+            <div id="camPlaceholder" class="cam-placeholder">点击「▶ 开始」后显示实时 KLT/SLAM 特征跟踪画面</div>
+            <div id="camBadge" class="cam-badge mono" style="display:none;">-- Hz · exp --ms</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title">实时位姿（6-DoF Pose）</span>
+            <span id="modeBadge" class="mono muted">待机</span>
+          </div>
+          <div class="metrics mono">
+            <div class="m-item"><div class="m-lbl">位置 X (m)</div><div class="m-val" id="vPosX">+0.000</div></div>
+            <div class="m-item"><div class="m-lbl">位置 Y (m)</div><div class="m-val" id="vPosY">+0.000</div></div>
+            <div class="m-item"><div class="m-lbl">高度 Z (m)</div><div class="m-val" id="vPosZ">+0.000</div></div>
+            <div class="m-item"><div class="m-lbl">滚转 Roll (°)</div><div class="m-val" id="vRoll">+0.0</div></div>
+            <div class="m-item"><div class="m-lbl">俯仰 Pitch (°)</div><div class="m-val" id="vPitch">+0.0</div></div>
+            <div class="m-item"><div class="m-lbl">偏航 Yaw (°)</div><div class="m-val" id="vYaw">+0.0</div></div>
+          </div>
+          <div class="sub-grid mono">
+            <div class="kv"><span>当前速度</span><span id="vSpeed">0.00 m/s</span></div>
+            <div class="kv"><span>累计里程</span><span id="vDist">0.00 m</span></div>
+            <div class="kv"><span>在线时偏 td</span><span id="vTd">-- ms</span></div>
+            <div class="kv"><span>SLAM 路标</span><span id="vSlam">0</span></div>
+            <div class="kv"><span>VIO 帧率/耗时</span><span id="vVio">-- Hz / --ms</span></div>
+            <div class="kv"><span>IMU 频率/丢帧</span><span id="vImu">-- Hz / 0</span></div>
+            <div class="kv" style="grid-column:span 2;"><span>四元数 (x,y,z,w)</span><span id="vQuat">0.000, 0.000, 0.000, 1.000</span></div>
+            <div class="kv" style="grid-column:span 2;"><span>陀螺残余零偏 bg</span><span id="vBg">0.0000, 0.0000, 0.0000</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas'), ctx = canvas.getContext('2d');
+    const btnStart = document.getElementById('btnStart'), btnStop = document.getElementById('btnStop');
+    const btnClear = document.getElementById('btnClear'), btnTheme = document.getElementById('btnTheme');
+    const selFps = document.getElementById('selFps'), selHistory = document.getElementById('selHistory');
+    const chkSlam = document.getElementById('chkSlam'), chkFollow = document.getElementById('chkFollow');
+    const viewBtns = Array.from(document.querySelectorAll('.view-btn'));
+    const statusDot = document.getElementById('statusDot'), statusText = document.getElementById('statusText');
+    const modeBadge = document.getElementById('modeBadge'), hint = document.getElementById('hint');
+    const scrubber = document.getElementById('scrubber'), btnReplayPlay = document.getElementById('btnReplayPlay');
+    const btnReplaySpeed = document.getElementById('btnReplaySpeed'), timeLabel = document.getElementById('timeLabel');
+    const camImg = document.getElementById('camImg'), camPlaceholder = document.getElementById('camPlaceholder');
+    const camBadge = document.getElementById('camBadge'), camInfo = document.getElementById('camInfo');
+    const btnCamRot = document.getElementById('btnCamRot');
+
+    let pts = [], cumDist = [], slamPts = [];
+    let liveRunning = false, mjpegActive = false, serverIdx = 0;
+    let replayPlaying = false, replayIdx = 0, replayTime = 0, speedIdx = 1, lastRaf = performance.now();
+    const speeds = [0.5, 1.0, 2.0];
+    let viewMode = '3d', yaw = -0.65, pitch = 0.62, zoom = 1.0, dragging = false, lastX = 0, lastY = 0;
+    let camRotDeg = 90;
+
+    function applyCamRot() { camImg.style.transform = `rotate(${camRotDeg}deg)`; btnCamRot.textContent = `↻ ${camRotDeg}°`; }
+    applyCamRot();
+    btnCamRot.addEventListener('click', () => { camRotDeg = (camRotDeg + 90) % 360; applyCamRot(); });
+
+    function cssVar(n, fb) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb; }
+    function qRotate(q, v) {
+      const [qx, qy, qz, qw] = q, [vx, vy, vz] = v;
+      const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+      return [vx + qw * tx + (qy * tz - qz * ty), vy + qw * ty + (qz * tx - qx * tz), vz + qw * tz + (qx * ty - qy * tx)];
+    }
+    function quatToEulerDeg(q) {
+      const [x, y, z, w] = q;
+      const roll = Math.atan2(2*(w*x+y*z), 1-2*(x*x+y*y)) * 180 / Math.PI;
+      const p = Math.asin(Math.max(-1, Math.min(1, 2*(w*y-z*x)))) * 180 / Math.PI;
+      const yw = Math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z)) * 180 / Math.PI;
+      return [roll, p, yw];
+    }
+    function fmtS(v, d) { return (v >= 0 ? '+' : '') + v.toFixed(d); }
+
+    function updatePoseCard(pos, quat, spd, dist, st) {
+      const [r, p, y] = quatToEulerDeg(quat);
+      document.getElementById('vPosX').textContent = fmtS(pos[0], 3);
+      document.getElementById('vPosY').textContent = fmtS(pos[1], 3);
+      document.getElementById('vPosZ').textContent = fmtS(pos[2], 3);
+      document.getElementById('vRoll').textContent = fmtS(r, 1);
+      document.getElementById('vPitch').textContent = fmtS(p, 1);
+      document.getElementById('vYaw').textContent = fmtS(y, 1);
+      document.getElementById('vSpeed').textContent = `${spd.toFixed(2)} m/s`;
+      document.getElementById('vDist').textContent = `${dist.toFixed(2)} m`;
+      document.getElementById('vQuat').textContent = `${quat[0].toFixed(3)}, ${quat[1].toFixed(3)}, ${quat[2].toFixed(3)}, ${quat[3].toFixed(3)}`;
+      if (st) {
+        document.getElementById('vTd').textContent = `${Number(st.td_ms || 0).toFixed(2)} ms`;
+        document.getElementById('vSlam').textContent = `${st.slam || 0}`;
+        document.getElementById('vVio').textContent = `${Number(st.vio_hz || 0).toFixed(1)} Hz / ${Number(st.proc_ms || 0).toFixed(1)}ms`;
+        document.getElementById('vImu').textContent = `${Number(st.imu_hz || 0).toFixed(0)} Hz / ${st.drop || 0}`;
+        const bg = st.bg || [0,0,0];
+        document.getElementById('vBg').textContent = `${bg[0].toFixed(4)}, ${bg[1].toFixed(4)}, ${bg[2].toFixed(4)}`;
+      }
+    }
+
+    function appendPts(newPts) {
+      for (const p of newPts) {
+        if (pts.length === 0) cumDist.push(0);
+        else { const pr = pts[pts.length-1]; cumDist.push(cumDist[cumDist.length-1] + Math.hypot(p[1]-pr[1], p[2]-pr[2], p[3]-pr[3])); }
+        pts.push(p);
+      }
+      if (pts.length > 0) {
+        scrubber.max = pts.length - 1;
+        if (liveRunning) { replayIdx = pts.length - 1; replayTime = pts[replayIdx][0]; scrubber.value = replayIdx; }
+      }
+    }
+    function setTrajectory(newPts, label) {
+      pts = []; cumDist = []; slamPts = []; appendPts(newPts);
+      replayIdx = Math.max(0, pts.length - 1); replayTime = pts.length ? pts[replayIdx][0] : 0;
+      replayPlaying = false; btnReplayPlay.textContent = '播放'; btnReplayPlay.disabled = pts.length < 2;
+      scrubber.value = replayIdx; modeBadge.textContent = label || '回放';
+      if (pts.length > 0) { const c = pts[replayIdx]; updatePoseCard([c[1],c[2],c[3]],[c[4],c[5],c[6],c[7]],c[8],cumDist[replayIdx],null); }
+    }
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2), r = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(r.width * dpr)); canvas.height = Math.max(1, Math.round(r.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function computePivot(idx) {
+      if (pts.length === 0) return { cx: 0, cy: 0, cz: 0, span: 2.5 };
+      if (chkFollow.checked) { const c = pts[idx]; return { cx: c[1], cy: c[2], cz: c[3], span: 2.6 }; }
+      let minX=0,maxX=0,minY=0,maxY=0,minZ=0,maxZ=0;
+      for (const p of pts) {
+        if (p[1]<minX) minX=p[1]; if (p[1]>maxX) maxX=p[1];
+        if (p[2]<minY) minY=p[2]; if (p[2]>maxY) maxY=p[2];
+        if (p[3]<minZ) minZ=p[3]; if (p[3]>maxZ) maxZ=p[3];
+      }
+      const span = Math.max(1.8, maxX-minX+0.8, maxY-minY+0.8, (maxZ-minZ)*1.5+0.8);
+      return { cx: 0.5*(minX+maxX), cy: 0.5*(minY+maxY), cz: 0.5*(minZ+maxZ), span };
+    }
+    function project(x, y, z, w, h, piv) {
+      if (viewMode === 'xy') { const sc = Math.min(w,h)/(piv.span*1.15)*zoom; return [w*0.5+(x-piv.cx)*sc, h*0.5-(y-piv.cy)*sc, 0]; }
+      if (viewMode === 'xz') { const sc = Math.min(w,h)/(piv.span*1.1)*zoom; return [w*0.5+(x-piv.cx)*sc, h*0.62-(z-piv.cz)*sc*1.4, 0]; }
+      const dx=x-piv.cx, dy=y-piv.cy, dz=z-piv.cz, cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+      const rx = dx*cy - dy*sy, ry = dx*sy + dy*cy, rz = dz;
+      const py = ry*sp + rz*cp, depth = ry*cp - rz*sp + (piv.span*1.65)/zoom;
+      const k = (Math.min(w,h)*1.15) / Math.max(depth, 0.4);
+      return [w*0.5 + rx*k, h*0.54 - py*k, depth];
+    }
+    function draw() {
+      const r = canvas.getBoundingClientRect(), w = r.width, h = r.height;
+      const primary=cssVar('--primary','#3b82f6'), fg=cssVar('--foreground','#f1f5f9'), muted=cssVar('--muted-foreground','#94a3b8');
+      const border=cssVar('--card-border','rgba(148,163,184,0.2)'), c1=cssVar('--chart-1','#38bdf8'), c2=cssVar('--chart-2','#10b981'), c3=cssVar('--chart-3','#f59e0b'), c4=cssVar('--chart-4','#ef4444');
+      ctx.clearRect(0, 0, w, h);
+      const idx = pts.length ? Math.max(0, Math.min(pts.length-1, replayIdx)) : 0;
+      const piv = computePivot(idx);
+      const gRad = Math.ceil(piv.span*0.85*2)/2, gx0 = Math.floor((piv.cx-gRad)*2)/2, gx1 = Math.ceil((piv.cx+gRad)*2)/2;
+      const gy0 = Math.floor((piv.cy-gRad)*2)/2, gy1 = Math.ceil((piv.cy+gRad)*2)/2;
+      ctx.save(); ctx.lineWidth = 1; ctx.strokeStyle = border; ctx.globalAlpha = 0.6;
+      if (viewMode === 'xz') {
+        for (let gx=gx0; gx<=gx1; gx+=0.5) { const [x1,y1]=project(gx,0,-0.5,w,h,piv),[x2,y2]=project(gx,0,1.5,w,h,piv); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+        for (let gz=-0.5; gz<=1.5; gz+=0.25) { const [x1,y1]=project(gx0,0,gz,w,h,piv),[x2,y2]=project(gx1,0,gz,w,h,piv); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+      } else {
+        for (let gx=gx0; gx<=gx1; gx+=0.5) { const [x1,y1]=project(gx,gy0,0,w,h,piv),[x2,y2]=project(gx,gy1,0,w,h,piv); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+        for (let gy=gy0; gy<=gy1; gy+=0.5) { const [x1,y1]=project(gx0,gy,0,w,h,piv),[x2,y2]=project(gx1,gy,0,w,h,piv); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+      }
+      ctx.restore();
+      const [ox,oy] = project(0,0,0,w,h,piv); ctx.font = '12px ui-monospace, monospace';
+      for (const a of [{v:[0.4,0,0],c:c4,l:'+X'},{v:[0,0.4,0],c:c2,l:'+Y'},{v:[0,0,0.4],c:c1,l:'+Z'}]) {
+        const [ex,ey] = project(a.v[0],a.v[1],a.v[2],w,h,piv); ctx.strokeStyle=a.c; ctx.lineWidth=1.5; ctx.globalAlpha=0.7;
+        ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(ex,ey); ctx.stroke(); ctx.fillStyle=a.c; ctx.fillText(a.l,ex+3,ey+3);
+      }
+      ctx.globalAlpha = 1;
+      if (chkSlam.checked && slamPts.length) {
+        ctx.fillStyle = c1; ctx.globalAlpha = 0.75;
+        for (const sp of slamPts) { const [sx,sy]=project(sp[0],sp[1],sp[2],w,h,piv); ctx.beginPath(); ctx.arc(sx,sy,2.8,0,Math.PI*2); ctx.fill(); }
+        ctx.globalAlpha = 1;
+      }
+      if (!pts.length) {
+        ctx.fillStyle = muted; ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(liveRunning ? '等待 OpenVINS 静止初始化后移动以生成轨迹...' : '点击「▶ 开始」启动实时 VIO，或右上角选择历史轨迹回放', w*0.5, h*0.5);
+        ctx.textAlign = 'start'; timeLabel.textContent = '0.0s / 0.0s (0 帧)'; return;
+      }
+      if (viewMode === '3d') {
+        ctx.save(); ctx.strokeStyle=muted; ctx.globalAlpha=0.25; ctx.lineWidth=1.5; ctx.beginPath();
+        for (let i=0;i<=idx;i++) { const [sx,sy]=project(pts[i][1],pts[i][2],0,w,h,piv); i===0?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy); }
+        ctx.stroke(); ctx.restore();
+      }
+      if (!liveRunning && idx < pts.length-1) {
+        ctx.save(); ctx.strokeStyle=muted; ctx.globalAlpha=0.28; ctx.lineWidth=2; ctx.setLineDash([4,4]); ctx.beginPath();
+        for (let i=0;i<pts.length;i++) { const [px,py]=project(pts[i][1],pts[i][2],pts[i][3],w,h,piv); i===0?ctx.moveTo(px,py):ctx.lineTo(px,py); }
+        ctx.stroke(); ctx.restore();
+      }
+      ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth=3;
+      const den = Math.max(1, pts.length-1);
+      for (let i=1;i<=idx;i++) {
+        const [x0,y0]=project(pts[i-1][1],pts[i-1][2],pts[i-1][3],w,h,piv), [x1,y1]=project(pts[i][1],pts[i][2],pts[i][3],w,h,piv);
+        const f = i/den; ctx.strokeStyle = f<0.5?c1:primary; ctx.globalAlpha = 0.65+0.35*f;
+        ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+      }
+      ctx.restore();
+      const [s0x,s0y]=project(pts[0][1],pts[0][2],pts[0][3],w,h,piv); ctx.fillStyle=c2; ctx.beginPath(); ctx.arc(s0x,s0y,5,0,Math.PI*2); ctx.fill();
+      const cur = pts[idx], [px,py]=project(cur[1],cur[2],cur[3],w,h,piv);
+      if (viewMode === '3d') {
+        const [gx,gy]=project(cur[1],cur[2],0,w,h,piv); ctx.save(); ctx.strokeStyle=muted; ctx.globalAlpha=0.45; ctx.setLineDash([2,2]);
+        ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(gx,gy); ctx.stroke(); ctx.restore();
+      }
+      const q=[cur[4],cur[5],cur[6],cur[7]], L=Math.max(0.18, piv.span*0.08);
+      const dv=(v,col,lw)=>{ const [ex,ey]=project(cur[1]+v[0],cur[2]+v[1],cur[3]+v[2],w,h,piv); ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(ex,ey); ctx.stroke(); };
+      dv(qRotate(q,[L,0,0]),c4,2); dv(qRotate(q,[0,L,0]),c2,2); dv(qRotate(q,[0,0,-L*1.5]),c3,3);
+      ctx.fillStyle=primary; ctx.beginPath(); ctx.arc(px,py,5.5,0,Math.PI*2); ctx.fill(); ctx.strokeStyle=fg; ctx.lineWidth=1.5; ctx.stroke();
+      timeLabel.textContent = `${cur[0].toFixed(1)}s / ${pts[pts.length-1][0].toFixed(1)}s (${pts.length} 帧)`;
+    }
+
+    function setMjpeg(on) {
+      if (on && !mjpegActive) { mjpegActive=true; camImg.src=`/api/mjpeg?ts=${Date.now()}`; camImg.style.display='block'; camPlaceholder.style.display='none'; camBadge.style.display='block'; }
+      else if (!on && mjpegActive) { mjpegActive=false; camImg.src=''; camImg.style.display='none'; camPlaceholder.style.display='block'; camBadge.style.display='none'; }
+    }
+    async function refreshHistory(autoFirst) {
+      try {
+        const d = await (await fetch('/api/trajs')).json(), prev = selHistory.value;
+        selHistory.innerHTML = '<option value="">历史轨迹回放...</option>';
+        for (const it of d.trajs || []) { const o = document.createElement('option'); o.value=it.name; o.textContent=`${it.name} (${it.poses}帧 · ${it.mtime})`; selHistory.appendChild(o); }
+        if (prev) selHistory.value = prev;
+        if (autoFirst && !liveRunning && !pts.length && (d.trajs||[]).length) { selHistory.value=d.trajs[0].name; await loadHistory(d.trajs[0].name); }
+      } catch(e){}
+    }
+    async function loadHistory(name) {
+      if (!name) return;
+      try { const d = await (await fetch(`/api/traj/${encodeURIComponent(name)}`)).json(); if (d.pts) setTrajectory(d.pts, `回放: ${name}`); } catch(e){}
+    }
+    async function pollStatus() {
+      try {
+        const d = await (await fetch(`/api/status?since=${liveRunning ? serverIdx : 99999999}`)).json();
+        const was = liveRunning; liveRunning = !!d.running;
+        btnStart.disabled = liveRunning; btnStop.disabled = !liveRunning; selFps.disabled = liveRunning;
+        if (liveRunning) {
+          if (!was) {
+            pts=[]; cumDist=[]; slamPts=[]; serverIdx=0; replayPlaying=false; btnReplayPlay.disabled=true; selHistory.value='';
+            const d0 = await (await fetch('/api/status?since=0')).json();
+            if (d0.new_pts && d0.new_pts.length) appendPts(d0.new_pts);
+            serverIdx = d0.total_pts || 0;
+          } else if (d.new_pts && d.new_pts.length) { appendPts(d.new_pts); serverIdx = d.total_pts; }
+          const st = d.state || {}; slamPts = st.slam_pts || []; setMjpeg(true);
+          if (st.initialized) {
+            statusDot.className='dot live'; statusText.textContent=`实时跟踪中 (${Number(st.elapsed||0).toFixed(1)}s)`; modeBadge.textContent='实时 VIO';
+            updatePoseCard(st.pos||[0,0,0], st.quat||[0,0,0,1], Number(st.speed||0), cumDist.length?cumDist[cumDist.length-1]:0, st);
+          } else {
+            statusDot.className='dot wait'; statusText.textContent=`等待静止初始化 (${Number(st.elapsed||0).toFixed(1)}s)`; modeBadge.textContent='等待初始化';
+            updatePoseCard([0,0,0],[0,0,0,1],0,0,st);
+          }
+          camBadge.textContent = `${Number(st.vio_hz||0).toFixed(1)} Hz · ${Number(st.proc_ms||0).toFixed(1)}ms · exp ${Number(st.exp_ms||0).toFixed(1)}ms`;
+          camInfo.textContent = `640×480 · cam=${st.cam_rx||0}`;
+        } else {
+          if (was) { setMjpeg(false); btnReplayPlay.disabled = pts.length<2; modeBadge.textContent = pts.length?'已停止（可回放）':'已停止'; refreshHistory(false); }
+          statusDot.className='dot'; statusText.textContent = pts.length ? '已停止（支持回放）' : '已就绪';
+        }
+      } catch(e) { statusDot.className='dot'; statusText.textContent='与 iPhone 断开重连中...'; }
+    }
+
+    btnStart.addEventListener('click', async () => {
+      btnStart.disabled=true; pts=[]; cumDist=[]; slamPts=[]; serverIdx=0; scrubber.max=0; scrubber.value=0;
+      try { await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fps:parseInt(selFps.value,10)})}); } catch(e){}
+    });
+    btnStop.addEventListener('click', async () => {
+      btnStop.disabled=true; try { await fetch('/api/stop',{method:'POST'}); } catch(e){}
+      setMjpeg(false); await pollStatus(); await refreshHistory(false);
+    });
+    btnClear.addEventListener('click', () => { pts=[]; cumDist=[]; slamPts=[]; replayIdx=0; replayTime=0; replayPlaying=false; scrubber.max=0; scrubber.value=0; btnReplayPlay.disabled=true; });
+    selHistory.addEventListener('change', () => { if (!liveRunning && selHistory.value) loadHistory(selHistory.value); });
+    btnTheme.addEventListener('click', () => { document.documentElement.classList.toggle('light'); });
+    btnReplayPlay.addEventListener('click', () => {
+      if (liveRunning || pts.length<2) return;
+      if (!replayPlaying && replayIdx>=pts.length-1) { replayIdx=0; replayTime=pts[0][0]; }
+      replayPlaying = !replayPlaying; btnReplayPlay.textContent = replayPlaying ? '暂停' : '播放';
+    });
+    btnReplaySpeed.addEventListener('click', () => { speedIdx=(speedIdx+1)%speeds.length; btnReplaySpeed.textContent=`${speeds[speedIdx].toFixed(1)}x`; });
+    scrubber.addEventListener('input', () => {
+      if (liveRunning || !pts.length) return;
+      replayIdx = parseInt(scrubber.value,10); replayTime = pts[replayIdx][0];
+      const c = pts[replayIdx]; updatePoseCard([c[1],c[2],c[3]],[c[4],c[5],c[6],c[7]],c[8],cumDist[replayIdx],null);
+    });
+    for (const b of viewBtns) b.addEventListener('click', () => {
+      viewMode = b.dataset.view; for (const x of viewBtns) x.classList.toggle('active', x===b);
+      hint.textContent = viewMode==='3d' ? '拖拽旋转 3D 视角 · 滚轮缩放 · 双击重置' : (viewMode==='xy'?'XY 俯视图（每格 0.5 m）':'XZ 侧视图（每格 0.5 m，纵轴为高度 Z）');
+    });
+    canvas.addEventListener('pointerdown', e => { dragging=true; lastX=e.clientX; lastY=e.clientY; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e => {
+      if (!dragging || viewMode!=='3d') return;
+      yaw += (e.clientX-lastX)*0.008; pitch = Math.max(-0.2, Math.min(1.52, pitch+(e.clientY-lastY)*0.008));
+      lastX=e.clientX; lastY=e.clientY;
+    });
+    canvas.addEventListener('pointerup', () => { dragging=false; });
+    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.4, Math.min(3.5, zoom*(e.deltaY>0?0.92:1.08))); }, { passive: false });
+    canvas.addEventListener('dblclick', () => { yaw=-0.65; pitch=0.62; zoom=1.0; });
+
+    function raf(now) {
+      const dt = Math.min((now-lastRaf)/1000, 0.1); lastRaf = now;
+      if (!liveRunning && replayPlaying && pts.length>1) {
+        replayTime += dt * speeds[speedIdx];
+        if (replayTime > pts[pts.length-1][0]) replayTime = 0;
+        let lo=0, hi=pts.length-1;
+        while (lo<hi) { const m=(lo+hi+1)>>1; if (pts[m][0]<=replayTime) lo=m; else hi=m-1; }
+        replayIdx = lo; scrubber.value = lo;
+        const c = pts[lo]; updatePoseCard([c[1],c[2],c[3]],[c[4],c[5],c[6],c[7]],c[8],cumDist[lo],null);
+      }
+      draw(); requestAnimationFrame(raf);
+    }
+    window.addEventListener('resize', resize); resize(); refreshHistory(true); setInterval(pollStatus, 120); pollStatus(); requestAnimationFrame(raf);
+  </script>
+</body>
+</html>

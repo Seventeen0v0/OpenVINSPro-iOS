@@ -1,0 +1,84 @@
+name: OpenVINSPro
+options:
+  bundleIdPrefix: com.openvinspro
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+    CLANG_CXX_LIBRARY: "libc++"
+    ENABLE_BITCODE: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1" # iPhone
+    SUPPORTED_PLATFORMS: "iphoneos"
+    ARCHS: "arm64"
+    VALID_ARCHS: "arm64"
+
+targets:
+  OpenVINSPro:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: OpenVINSPro/Sources
+      - path: OpenVINSPro/Bridge
+      - path: OpenVINSPro/Cpp
+      - path: OpenVINSPro/Resources
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openvinspro.iphone15pro
+        PRODUCT_NAME: OpenVINSPro
+        INFOPLIST_FILE: OpenVINSPro/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: OpenVINSPro/Bridge/OpenVINSPro-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/OpenVINSPro/Cpp"
+          - "$(PROJECT_DIR)/OpenVINSPro/Bridge"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include/open_vins"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include/eigen3"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include/opencv4"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include/ceres"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/include/ceres/internal/miniglog"
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/lib"
+          - "$(PROJECT_DIR)/ThirdParty/ios-arm64/lib/opencv4/3rdparty"
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - "$(inherited)"
+          - "ROS_AVAILABLE=0"
+          - "ENABLE_ARUCO_TAGS=0"
+          - "CERES_USE_MINIGLOG=1"
+        OTHER_CPLUSPLUSFLAGS:
+          - "$(inherited)"
+          - "-O3"
+          - "-DNDEBUG"
+          - "-Wno-deprecated-declarations"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
+          - "-lov_msckf_lib"
+          - "-lceres"
+          - "-lopencv_all"
+          - "-lboost_all"
+          - "-lc++"
+          - "-lz"
+    dependencies:
+      - sdk: Accelerate.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreMotion.framework
+      - sdk: CoreVideo.framework
+      - sdk: Network.framework
+      - sdk: QuartzCore.framework
+      - sdk: SceneKit.framework
+      - sdk: UIKit.framework
