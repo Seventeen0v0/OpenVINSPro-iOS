@@ -15,11 +15,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode & install tools (cmake, ninja, xcodegen)
+      - name: Check Xcode & install prebuilt XcodeGen (zero Homebrew wait)
         run: |
           xcode-select -p
           xcodebuild -version
-          brew install cmake ninja xcodegen
+          curl -fSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xg
+          XCG_BIN="$(find /tmp/xg -name xcodegen -type f -perm +111 | head -n 1)"
+          echo "XCG_BIN=$XCG_BIN" >> "$GITHUB_ENV"
+          "$XCG_BIN" --version
 
       - name: Restore cached iOS ARM64 C++ dependencies (Eigen, Boost, Ceres, OpenCV, OpenVINS)
         id: cache-deps
@@ -31,6 +35,8 @@ jobs:
       - name: Build OpenVINS + C++ dependencies for iOS ARM64
         if: steps.cache-deps.outputs.cache-hit != 'true'
         run: |
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v ninja >/dev/null 2>&1 || brew install ninja
           chmod +x scripts/build_deps_ios.sh
           ./scripts/build_deps_ios.sh
 
@@ -43,7 +49,7 @@ jobs:
 
       - name: Generate Xcode project with XcodeGen
         run: |
-          xcodegen generate
+          "$XCG_BIN" generate
           ls -la OpenVINSPro.xcodeproj
 
       - name: Build Release arm64 OpenVINSPro.app (unsigned for sideloading)
