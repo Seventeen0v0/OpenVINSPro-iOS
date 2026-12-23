@@ -100,19 +100,21 @@ public:
                                                      int cols, int rows,
                                                      bool render_preview = true);
 
-  /// Stage 3b: Solve pinhole + radtan intrinsics (fx, fy, cx, cy, k1, k2, p1, p2) from captured views.
+  /// Stage 3b: Solve camera intrinsics + distortion (equidistant fisheye for 0.5x Ultra-Wide, radtan for 1x Wide).
   static CameraIntrinsicsResult solveCameraIntrinsics(const std::vector<std::vector<float>> &views_corners_xy,
                                                       int width, int height,
                                                       int cols, int rows,
-                                                      double square_size_m);
+                                                      double square_size_m,
+                                                      bool is_fisheye = false);
 
   /// Stage 4: Manual Camera-IMU Rotation (R_CI / T_imu_cam) & Unsynchronized Time-Offset (t_d).
   static CamImuSyncResult solveCamImuSyncAndRotation(const std::vector<CamFrameRaw> &frames,
                                                      const std::vector<ImuSampleRaw> &imu_samples,
                                                      const std::array<double, 3> &gyro_bias,
                                                      const std::array<double, 4> &intrinsics_fx_fy_cx_cy,
-                                                     const std::array<double, 4> &dist_k1_k2_p1_p2,
-                                                     bool snap_to_ortho = false);
+                                                     const std::array<double, 4> &dist_coeffs_4,
+                                                     bool snap_to_ortho = false,
+                                                     bool is_fisheye = false);
 };
 
 } // namespace ovpro

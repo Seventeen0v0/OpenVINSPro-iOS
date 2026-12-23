@@ -423,7 +423,8 @@ CameraIntrinsicsResult OpenVINSCalibrator::solveCameraIntrinsics(
     const std::vector<std::vector<float>> &views_corners_xy,
     int width, int height,
     int cols, int rows,
-    double square_size_m) {
+    double square_size_m,
+    bool is_fisheye) {
   CameraIntrinsicsResult res;
   res.width = width;
   res.height = height;
@@ -459,22 +460,67 @@ CameraIntrinsicsResult OpenVINSCalibrator::solveCameraIntrinsics(
   }
 
   cv::Mat K = cv::Mat::eye(3, 3, CV_64F);
-  cv::Mat dist = cv::Mat::zeros(5, 1, CV_64F);
-  std::vector<cv::Mat> rvecs, tvecs;
-  double rmse = cv::calibrateCamera(objpoints, imgpoints, cv::Size(width, height),
-                                    K, dist, rvecs, tvecs, cv::CALIB_FIX_K3);
-
-  res.fx = K.at<double>(0, 0);
-  res.fy = K.at<double>(1, 1);
-  res.cx = K.at<double>(0, 2);
-  res.cy = K.at<double>(1, 2);
-  res.k1 = dist.at<double>(0, 0);
-  res.k2 = dist.at<double>(1, 0);
-  res.p1 = dist.at<double>(2, 0);
-  res.p2 = dist.at<double>(3, 0);
+  double rmse = 1e9;
+  if (is_fisheye) {
+    // Kannala-Brandt equidistant model (OpenVINS CamEqui): ideal for 120 deg 0.5x Ultra-Wide
+    std::vector<std::vector<cv::Point3d>> obj_d;
+    std::vector<std::vector<cv::Point2d>> img_d;
+    obj_d.reserve(objpoints.size());
+    img_d.reserve(imgpoints.size());
+    for (size_t i = 0; i < objpoints.size(); ++i) {
+      std::vector<cv::Point3d> o; o.reserve(objpoints[i].size());
+      std::vector<cv::Point2d> p; p.reserve(imgpoints[i].size());
+      for (const auto &pt : objpoints[i]) o.emplace_back(pt.x, pt.y, pt.z);
+      for (const auto &pt : imgpoints[i]) p.emplace_back(pt.x, pt.y);
+      obj_d.push_back(std::move(o));
+      img_d.push_back(std::move(p));
+    }
+    cv::Mat D = cv::Mat::zeros(4, 1, CV_64F);
+    std::vector<cv::Mat> rvecs, tvecs;
+    cv::TermCriteria tc(cv::TermCriteria::EPS + cv::TermCriteria::MAX_ITER, 50, 1e-6);
+    try {
+      int flags = cv::fisheye::CALIB_RECOMPUTE_EXTRINSIC | cv::fisheye::CALIB_CHECK_COND | cv::fisheye::CALIB_FIX_SKEW;
+      rmse = cv::fisheye::calibrate(obj_d, img_d, cv::Size(width, height), K, D, rvecs, tvecs, flags, tc);
+    } catch (const cv::Exception &) {
+      K = cv::Mat::eye(3, 3, CV_64F);
+      D = cv::Mat::zeros(4, 1, CV_64F);
+      rvecs.clear();
+      tvecs.clear();
+      try {
+        int flags = cv::fisheye::CALIB_RECOMPUTE_EXTRINSIC | cv::fisheye::CALIB_FIX_SKEW;
+        rmse = cv::fisheye::calibrate(obj_d, img_d, cv::Size(width, height), K, D, rvecs, tvecs, flags, tc);
+      } catch (const cv::Exception &e) {
+        res.message = std::string("鱼眼标定失败，请确保棋盘格静止清晰并覆盖四角: ") + e.what();
+        return res;
+      }
+    }
+    res.fx = K.at<double>(0, 0);
+    res.fy = K.at<double>(1, 1);
+    res.cx = K.at<double>(0, 2);
+    res.cy = K.at<double>(1, 2);
+    res.k1 = D.at<double>(0, 0);
+    res.k2 = D.at<double>(1, 0);
+    res.p1 = D.at<double>(2, 0); // k3 in equidistant
+    res.p2 = D.at<double>(3, 0); // k4 in equidistant
+  } else {
+    cv::Mat dist = cv::Mat::zeros(5, 1, CV_64F);
+    std::vector<cv::Mat> rvecs, tvecs;
+    rmse = cv::calibrateCamera(objpoints, imgpoints, cv::Size(width, height),
+                               K, dist, rvecs, tvecs, cv::CALIB_FIX_K3);
+    res.fx = K.at<double>(0, 0);
+    res.fy = K.at<double>(1, 1);
+    res.cx = K.at<double>(0, 2);
+    res.cy = K.at<double>(1, 2);
+    res.k1 = dist.at<double>(0, 0);
+    res.k2 = dist.at<double>(1, 0);
+    res.p1 = dist.at<double>(2, 0);
+    res.p2 = dist.at<double>(3, 0);
+  }
   res.rmse_px = rmse;
   res.ok = std::isfinite(rmse) && res.fx > 50.0 && res.fy > 50.0;
-  res.message = res.ok ? "相机内参畸变标定成功" : "标定发散，请检查棋盘格尺寸并重新多角度采集";
+  res.message = res.ok
+                    ? (is_fisheye ? "相机内参 + equidistant 广角鱼眼畸变标定成功" : "相机内参 + radtan 畸变标定成功")
+                    : "标定发散，请检查棋盘格静止清晰并覆盖画面四角";
   return res;
 }
 
@@ -483,8 +529,9 @@ CamImuSyncResult OpenVINSCalibrator::solveCamImuSyncAndRotation(
     const std::vector<ImuSampleRaw> &imu_samples,
     const std::array<double, 3> &gyro_bias,
     const std::array<double, 4> &intrinsics_fx_fy_cx_cy,
-    const std::array<double, 4> &dist_k1_k2_p1_p2,
-    bool snap_to_ortho) {
+    const std::array<double, 4> &dist_coeffs_4,
+    bool snap_to_ortho,
+    bool is_fisheye) {
   CamImuSyncResult res;
   if (frames.size() < 25 || imu_samples.size() < 150) {
     res.message = "相机帧或 IMU 样本不足，请完整旋转 12–16 秒";
@@ -496,7 +543,7 @@ CamImuSyncResult OpenVINSCalibrator::solveCamImuSyncAndRotation(
       0.0, intrinsics_fx_fy_cx_cy[1], intrinsics_fx_fy_cx_cy[3],
       0.0, 0.0, 1.0);
   cv::Mat D = (cv::Mat_<double>(4, 1) <<
-      dist_k1_k2_p1_p2[0], dist_k1_k2_p1_p2[1], dist_k1_k2_p1_p2[2], dist_k1_k2_p1_p2[3]);
+      dist_coeffs_4[0], dist_coeffs_4[1], dist_coeffs_4[2], dist_coeffs_4[3]);
 
   std::vector<double> cam_t;
   std::vector<Eigen::Vector3d> cam_w;
@@ -535,8 +582,13 @@ CamImuSyncResult OpenVINSCalibrator::solveCamImuSyncAndRotation(
     if (v0.size() < 15) continue;
 
     std::vector<cv::Point2f> u0, u1;
-    cv::undistortPoints(v0, u0, K, D);
-    cv::undistortPoints(v1, u1, K, D);
+    if (is_fisheye) {
+      cv::fisheye::undistortPoints(v0, u0, K, D);
+      cv::fisheye::undistortPoints(v1, u1, K, D);
+    } else {
+      cv::undistortPoints(v0, u0, K, D);
+      cv::undistortPoints(v1, u1, K, D);
+    }
 
     std::vector<Eigen::Vector3d> p0, p1;
     p0.reserve(u0.size());

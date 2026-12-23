@@ -48,9 +48,10 @@ struct CalibrationProfile: Codable {
         var cy: Double = 240.0
         var k1: Double = 0.0
         var k2: Double = 0.0
-        var p1: Double = 0.0
-        var p2: Double = 0.0
+        var p1: Double = 0.0 // k3 when distortionModel == "equidistant"
+        var p2: Double = 0.0 // k4 when distortionModel == "equidistant"
         var rmsePx: Double = 0.0
+        var distortionModel: String? = nil // "equidistant" (0.5x Ultra-Wide) or "radtan" (1x Wide)
         // Default iPhone rear native sensor buffer -> CoreMotion IMU rotation (R_IC = T_imu_cam top-left 3x3)
         // Native buffer +X_cam = -Y_imu, +Y_cam = -X_imu, +Z_cam = -Z_imu
         var rIcRowMajor: [Double] = [
@@ -58,16 +59,23 @@ struct CalibrationProfile: Codable {
            -1.0,  0.0,  0.0,
             0.0,  0.0, -1.0
         ]
-        var tIc: [Double] = [0.0, 0.0, 0.0]
-        var timeshiftCamImuS: Double = 0.008
+        var tIc: [Double] = [0.0, 0.055, 0.0]
+        var timeshiftCamImuS: Double = 0.000
         var syncCorrR: Double = 0.0
+
+        func resolvedDistortionModel(for lens: CameraLensOption) -> String {
+            if let m = distortionModel, !m.isEmpty { return m }
+            return lens == .ultraWide ? "equidistant" : "radtan"
+        }
     }
 
     var ultraWide: LensCalibration = LensCalibration(
-        fx: 290.0, fy: 290.0, cx: 320.0, cy: 240.0
+        fx: 335.0, fy: 335.0, cx: 320.0, cy: 240.0,
+        distortionModel: "equidistant"
     )
     var wide: LensCalibration = LensCalibration(
-        fx: 520.0, fy: 520.0, cx: 320.0, cy: 240.0
+        fx: 520.0, fy: 520.0, cx: 320.0, cy: 240.0,
+        distortionModel: "radtan"
     )
 
     func lensCalib(for lens: CameraLensOption) -> LensCalibration {
@@ -166,6 +174,7 @@ final class CalibrationStore {
         // 3. kalibr_imucam_chain.yaml
         let r = lc.rIcRowMajor
         let t = lc.tIc
+        let distModel = lc.resolvedDistortionModel(for: lens)
         let kalibrImuCamYaml = """
         %YAML:1.0 # OpenCV FileStorage header
 
@@ -178,7 +187,7 @@ final class CalibrationStore {
           cam_overlaps: []
           camera_model: pinhole
           distortion_coeffs: [\(String(format: "%.8f", lc.k1)), \(String(format: "%.8f", lc.k2)), \(String(format: "%.8f", lc.p1)), \(String(format: "%.8f", lc.p2))]
-          distortion_model: radtan
+          distortion_model: \(distModel)
           intrinsics: [\(String(format: "%.6f", lc.fx)), \(String(format: "%.6f", lc.fy)), \(String(format: "%.6f", lc.cx)), \(String(format: "%.6f", lc.cy))]
           resolution: [\(lc.width), \(lc.height)]
           rostopic: /cam0/image_raw
@@ -186,7 +195,7 @@ final class CalibrationStore {
         """
         try? kalibrImuCamYaml.write(toFile: kalibrImuCamPath, atomically: true, encoding: .utf8)
 
-        // 4. estimator_config.yaml tuned for A17 Pro (640x480 @ 20-30Hz, online td + extrinsics + intrinsics)
+        // 4. estimator_config.yaml tuned for A17 Pro (high tracking density, locked intrinsics to prevent scale drift)
         let estimatorYaml = """
         %YAML:1.0 # OpenCV FileStorage header
 
@@ -198,15 +207,15 @@ final class CalibrationStore {
         max_cameras: 1
 
         calib_cam_extrinsics: true
-        calib_cam_intrinsics: true
+        calib_cam_intrinsics: false
         calib_cam_timeoffset: true
         calib_imu_intrinsics: false
         calib_imu_g_sensitivity: false
 
-        max_clones: 15
-        max_slam: 45
-        max_slam_in_update: 25
-        max_msckf_in_update: 45
+        max_clones: 18
+        max_slam: 55
+        max_slam_in_update: 30
+        max_msckf_in_update: 50
         dt_slam_delay: 1
 
         gravity_mag: \(String(format: "%.5f", p.gravityMag))
@@ -218,22 +227,22 @@ final class CalibrationStore {
         fi_triangulate_1d: false
         fi_refine_features: true
         fi_max_runs: 5
-        fi_min_dist: 0.10
+        fi_min_dist: 0.12
         fi_max_dist: 60.0
         fi_max_baseline: 60.0
-        fi_max_cond_number: 25000.0
+        fi_max_cond_number: 20000.0
 
         try_zupt: true
         zupt_chi2_multipler: 2
-        zupt_max_velocity: 0.20
+        zupt_max_velocity: 0.25
         zupt_noise_multiplier: 10
-        zupt_max_disparity: 1.5
+        zupt_max_disparity: 1.0
         zupt_only_at_beginning: false
 
         init_window_time: 1.5
-        init_imu_thresh: 1.0
-        init_max_disparity: 12.0
-        init_max_features: 120
+        init_imu_thresh: 0.8
+        init_max_disparity: 10.0
+        init_max_features: 150
 
         init_dyn_use: false
         init_dyn_mle_opt_calib: false
@@ -258,11 +267,11 @@ final class CalibrationStore {
         filepath_gt: "/tmp/ov_groundtruth.txt"
 
         use_klt: true
-        num_pts: 220
-        fast_threshold: 12
-        grid_x: 6
+        num_pts: 280
+        fast_threshold: 10
+        grid_x: 7
         grid_y: 5
-        min_px_dist: 12
+        min_px_dist: 10
         knn_ratio: 0.70
         track_frequency: \(String(format: "%.1f", Double(fps)))
         downsample_cameras: false
@@ -273,10 +282,10 @@ final class CalibrationStore {
         num_aruco: 1024
         downsize_aruco: true
 
-        up_msckf_sigma_px: 1.8
-        up_msckf_chi2_multipler: 2.0
-        up_slam_sigma_px: 1.8
-        up_slam_chi2_multipler: 2.0
+        up_msckf_sigma_px: 2.0
+        up_msckf_chi2_multipler: 3.0
+        up_slam_sigma_px: 2.0
+        up_slam_chi2_multipler: 3.0
         up_aruco_sigma_px: 1
         up_aruco_chi2_multipler: 1
 

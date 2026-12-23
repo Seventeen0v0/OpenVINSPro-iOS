@@ -237,7 +237,8 @@ struct CalibrationWizardView: View {
                 done: activeLensCalib.calibratedIntrinsics
             )
 
-            Text("对准电脑/平板屏幕或打印的棋盘格（内角点列×行），移动至画面中心与四个角落自动抓拍 \(controller.cbTargetViews) 帧；也可先一键写入 Apple 出厂内参。")
+            let isUW = (controller.selectedLens == .ultraWide)
+            Text("对准电脑/平板屏幕的棋盘格（\(isUW ? "0.5× 自动采用 equidistant 广角鱼眼模型" : "1× 采用 radtan 针孔模型")），移动到中心与四个角落并**每处稍停稳半秒**自动抓拍 \(controller.cbTargetViews) 帧清晰画面。")
                 .font(.caption)
                 .foregroundColor(.secondary)
 
@@ -294,11 +295,12 @@ struct CalibrationWizardView: View {
 
             if activeLensCalib.calibratedIntrinsics {
                 let lc = activeLensCalib
+                let dm = lc.resolvedDistortionModel(for: controller.selectedLens)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(String(format: "fx=%.2f fy=%.2f cx=%.2f cy=%.2f (%dx%d)",
                                 lc.fx, lc.fy, lc.cx, lc.cy, lc.width, lc.height))
-                    Text(String(format: "radtan=[%+.4f, %+.4f, %+.4f, %+.4f]  RMSE=%.3fpx",
-                                lc.k1, lc.k2, lc.p1, lc.p2, lc.rmsePx))
+                    Text(String(format: "%@=[%+.4f, %+.4f, %+.4f, %+.4f]  RMSE=%.3fpx",
+                                dm, lc.k1, lc.k2, lc.p1, lc.p2, lc.rmsePx))
                 }
                 .font(.caption2.monospaced())
                 .foregroundColor(.white.opacity(0.85))

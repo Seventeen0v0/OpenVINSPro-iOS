@@ -120,6 +120,14 @@ final class LANWebServer {
             return
         }
 
+        if method == "GET" && path == "/api/calib" {
+            Task { @MainActor in
+                let payload = self.controller?.webCalibPayload() ?? [:]
+                self.sendJSON(conn: conn, obj: payload)
+            }
+            return
+        }
+
         if method == "GET" && path == "/api/trajs" {
             Task { @MainActor in
                 self.controller?.refreshSavedTrajs()

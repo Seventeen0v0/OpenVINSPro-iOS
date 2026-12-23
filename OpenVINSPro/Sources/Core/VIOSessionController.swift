@@ -119,6 +119,7 @@ final class VIOSessionController: ObservableObject {
     private var cbViews: [[NSNumber]] = []
     private var cbLastCaptureTime: Double = 0.0
     private var cbLastCenter: (Float, Float)? = nil
+    private var cbPrevFrameCenter: (Float, Float)? = nil
     private var cbImgWidth: Int = 640
     private var cbImgHeight: Int = 480
     private var cbBusy: Bool = false
@@ -171,6 +172,7 @@ final class VIOSessionController: ObservableObject {
         profile = store.profile
 
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyyMMdd_HHmmss"
         let tag = df.string(from: Date())
         let trajName = "traj_\(tag).txt"
@@ -550,11 +552,13 @@ final class VIOSessionController: ObservableObject {
         var lc = p.lensCalib(for: selectedLens)
         lc.width = 640; lc.height = 480
         lc.fx = intr[0]; lc.fy = intr[1]; lc.cx = intr[2]; lc.cy = intr[3]
+        lc.k1 = 0; lc.k2 = 0; lc.p1 = 0; lc.p2 = 0
+        lc.distortionModel = "radtan"
         lc.calibratedIntrinsics = true
         p.setLensCalib(lc, for: selectedLens)
         CalibrationStore.shared.save(p, activeLens: selectedLens, fps: selectedFps)
         profile = p
-        calibStatusText = String(format: "已写入 Apple 出厂内参：fx=%.1f fy=%.1f cx=%.1f cy=%.1f",
+        calibStatusText = String(format: "已写入 Apple 出厂内参（0.5× 强烈建议用棋盘格标定 equidistant 鱼眼畸变）：fx=%.1f fy=%.1f cx=%.1f cy=%.1f",
                                  lc.fx, lc.fy, lc.cx, lc.cy)
     }
 
@@ -563,12 +567,15 @@ final class VIOSessionController: ObservableObject {
         cbResult = nil
         cbCapturedCount = 0
         calibProgress = 0.0
-        calibStatusText = "将 \(cbCols)×\(cbRows) 棋盘格对准 \(selectedLens.shortLabel) 镜头，从不同角度与四角缓慢移动自动抓拍..."
+        let lensNow = selectedLens
+        let useFisheye = (lensNow == .ultraWide)
+        calibStatusText = "将 \(cbCols)×\(cbRows) 棋盘格对准 \(lensNow.shortLabel) 镜头（\(useFisheye ? "equidistant 广角鱼眼模型" : "radtan 模型")），每到一个角度停稳半秒自动抓拍..."
 
         calibLock.lock()
         cbViews.removeAll()
         cbLastCaptureTime = 0
         cbLastCenter = nil
+        cbPrevFrameCenter = nil
         cbBusy = false
         calibLock.unlock()
 
@@ -596,6 +603,7 @@ final class VIOSessionController: ObservableObject {
                 self.cbBusy = true
                 let lastT = self.cbLastCaptureTime
                 let lastC = self.cbLastCenter
+                let prevC = self.cbPrevFrameCenter
                 let curViewsCount = self.cbViews.count
                 self.calibLock.unlock()
 
@@ -606,11 +614,25 @@ final class VIOSessionController: ObservableObject {
                 var shouldSolve = false
                 var viewsCopy: [[NSNumber]] = []
                 var capturedNow = curViewsCount
+                var isStill = false
 
-                if det.found && (ts - lastT) >= 0.65 {
+                if det.found {
+                    if let pc = prevC {
+                        isStill = hypot(det.centerX - pc.0, det.centerY - pc.1) < 2.5
+                    }
+                    self.calibLock.lock()
+                    self.cbPrevFrameCenter = (det.centerX, det.centerY)
+                    self.calibLock.unlock()
+                } else {
+                    self.calibLock.lock()
+                    self.cbPrevFrameCenter = nil
+                    self.calibLock.unlock()
+                }
+
+                if det.found && isStill && (ts - lastT) >= 0.85 {
                     let movedEnough: Bool
                     if let lc = lastC {
-                        movedEnough = hypot(det.centerX - lc.0, det.centerY - lc.1) > 18.0 || (ts - lastT) > 2.0
+                        movedEnough = hypot(det.centerX - lc.0, det.centerY - lc.1) > 26.0 || (ts - lastT) > 2.4
                     } else {
                         movedEnough = true
                     }
@@ -640,9 +662,11 @@ final class VIOSessionController: ObservableObject {
                     self.cbCapturedCount = capturedNow
                     self.calibProgress = min(1.0, Double(capturedNow) / Double(target))
                     if shouldSolve {
-                        self.calibStatusText = "正在解算针孔内参 + radtan 畸变..."
+                        self.calibStatusText = useFisheye ? "正在解算 equidistant 广角鱼眼内参与畸变..." : "正在解算针孔内参 + radtan 畸变..."
                     } else if det.found {
-                        self.calibStatusText = "检测到棋盘格！已采集 \(capturedNow)/\(target) 张（请变换角度和边缘位置）"
+                        self.calibStatusText = isStill
+                            ? "画面已稳！已采集 \(capturedNow)/\(target) 张（请换新角度或四角并稍停稳）"
+                            : "检测到棋盘格（移动中，稍停稳半秒即可清晰抓拍 · \(capturedNow)/\(target)）"
                     }
                 }
 
@@ -651,7 +675,8 @@ final class VIOSessionController: ObservableObject {
                         let res = OVBridge.solveCameraIntrinsics(withViews: viewsCopy,
                                                                  width: w, height: h,
                                                                  cols: cols, rows: rows,
-                                                                 squareSizeM: sqM)
+                                                                 squareSizeM: sqM,
+                                                                 isFisheye: useFisheye)
                         Task { @MainActor in
                             self.stopCurrentOperation()
                             self.cbResult = res
@@ -659,21 +684,22 @@ final class VIOSessionController: ObservableObject {
                             self.calibStatusText = res.message
                             if res.ok {
                                 var p = CalibrationStore.shared.profile
-                                var lc = p.lensCalib(for: self.selectedLens)
+                                var lc = p.lensCalib(for: lensNow)
                                 lc.calibratedIntrinsics = true
+                                lc.distortionModel = useFisheye ? "equidistant" : "radtan"
                                 lc.width = res.width; lc.height = res.height
                                 lc.fx = res.fx; lc.fy = res.fy; lc.cx = res.cx; lc.cy = res.cy
                                 lc.k1 = res.k1; lc.k2 = res.k2; lc.p1 = res.p1; lc.p2 = res.p2
                                 lc.rmsePx = res.rmsePx
-                                p.setLensCalib(lc, for: self.selectedLens)
-                                CalibrationStore.shared.save(p, activeLens: self.selectedLens, fps: self.selectedFps)
+                                p.setLensCalib(lc, for: lensNow)
+                                CalibrationStore.shared.save(p, activeLens: lensNow, fps: self.selectedFps)
                                 self.profile = p
                             }
                         }
                     }
                 }
             }
-            self.sensors.startCamera(lens: self.selectedLens, fps: 12)
+            self.sensors.startCamera(lens: lensNow, fps: 12, focusLensPosition: 0.58)
         }
     }
 
@@ -743,13 +769,15 @@ final class VIOSessionController: ObservableObject {
         let intr = [lc.fx, lc.fy, lc.cx, lc.cy].map { NSNumber(value: $0) }
         let dist = [lc.k1, lc.k2, lc.p1, lc.p2].map { NSNumber(value: $0) }
         let lens = selectedLens
+        let useFisheye = (lc.resolvedDistortionModel(for: lens) == "equidistant")
         let localBridge = self.bridge
 
         DispatchQueue.global(qos: .userInitiated).async {
             let res = localBridge.solveCamImuCalib(withGyroBias: gb,
                                                    intrinsics: intr,
                                                    distortion: dist,
-                                                   snapToOrtho: false)
+                                                   snapToOrtho: false,
+                                                   isFisheye: useFisheye)
             Task { @MainActor in
                 self.mode = .idle
                 self.syncResult = res
@@ -782,6 +810,7 @@ final class VIOSessionController: ObservableObject {
             return
         }
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "MM-dd HH:mm:ss"
 
         var items: [SavedTrajInfo] = []
@@ -828,6 +857,20 @@ final class VIOSessionController: ObservableObject {
                                 qx: r[4], qy: r[5], qz: r[6], qw: r[7], speed: spd))
         }
         return out
+    }
+
+    func webCalibPayload() -> [String: Any] {
+        let store = CalibrationStore.shared
+        let profData = (try? JSONEncoder().encode(store.profile)) ?? Data()
+        let profObj = (try? JSONSerialization.jsonObject(with: profData)) ?? [:]
+        let imucamYaml = (try? String(contentsOfFile: store.kalibrImuCamPath, encoding: .utf8)) ?? ""
+        let imuYaml = (try? String(contentsOfFile: store.kalibrImuPath, encoding: .utf8)) ?? ""
+        return [
+            "active_lens": selectedLens.rawValue,
+            "profile": profObj,
+            "kalibr_imucam_yaml": imucamYaml,
+            "kalibr_imu_yaml": imuYaml
+        ]
     }
 
     // MARK: - Thread-safe Web Server Accessors

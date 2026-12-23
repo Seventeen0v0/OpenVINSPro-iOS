@@ -257,7 +257,8 @@
                                                       height:(NSInteger)height
                                                         cols:(NSInteger)cols
                                                         rows:(NSInteger)rows
-                                                 squareSizeM:(double)squareSizeM {
+                                                 squareSizeM:(double)squareSizeM
+                                                   isFisheye:(BOOL)isFisheye {
   std::vector<std::vector<float>> views;
   views.reserve(viewsCornersXY.count);
   for (NSArray<NSNumber *> *arr in viewsCornersXY) {
@@ -268,7 +269,7 @@
   }
   auto r = ovpro::OpenVINSCalibrator::solveCameraIntrinsics(
       views, static_cast<int>(width), static_cast<int>(height),
-      static_cast<int>(cols), static_cast<int>(rows), squareSizeM);
+      static_cast<int>(cols), static_cast<int>(rows), squareSizeM, isFisheye ? true : false);
 
   OVCamIntrinsicsResultObj *o = [[OVCamIntrinsicsResultObj alloc] init];
   o.ok = r.ok ? YES : NO;
@@ -344,7 +345,8 @@
 - (OVCamImuSyncResultObj *)solveCamImuCalibWithGyroBias:(NSArray<NSNumber *> *)gyroBias
                                              intrinsics:(NSArray<NSNumber *> *)intrinsics
                                              distortion:(NSArray<NSNumber *> *)distortion
-                                            snapToOrtho:(BOOL)snapToOrtho {
+                                            snapToOrtho:(BOOL)snapToOrtho
+                                              isFisheye:(BOOL)isFisheye {
   std::vector<ovpro::CamFrameRaw> frames;
   std::vector<ovpro::ImuSampleRaw> imus;
   {
@@ -366,7 +368,7 @@
   }
 
   auto r = ovpro::OpenVINSCalibrator::solveCamImuSyncAndRotation(
-      frames, imus, gb, intr, dist, snapToOrtho ? true : false);
+      frames, imus, gb, intr, dist, snapToOrtho ? true : false, isFisheye ? true : false);
 
   OVCamImuSyncResultObj *o = [[OVCamImuSyncResultObj alloc] init];
   o.ok = r.ok ? YES : NO;

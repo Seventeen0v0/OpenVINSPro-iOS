@@ -126,8 +126,8 @@ final class SensorManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return (first.x, first.y, first.z)
     }
 
-    // MARK: - Camera (640x480 Full-Range YUV420 Y-plane, OIS Off, Focus Locked)
-    func startCamera(lens: CameraLensOption, fps: Int = 20, completion: ((Bool, String?) -> Void)? = nil) {
+    // MARK: - Camera (640x480 Full-Range YUV420 Y-plane, OIS Off, GDC Off, Focus Locked, Exposure Capped)
+    func startCamera(lens: CameraLensOption, fps: Int = 20, focusLensPosition: Float = 0.78, completion: ((Bool, String?) -> Void)? = nil) {
         camQueue.async { [weak self] in
             guard let self = self else { return }
             if self.isCameraRunning {
@@ -183,8 +183,11 @@ final class SensorManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     }
                 }
 
-                // Lock framerate (clamped to active format range), focus, and prefer short low-blur exposure
+                // Lock framerate, focus, disable ISP distortion warp, and cap exposure to <=10ms to prevent motion blur
                 try device.lockForConfiguration()
+                if device.isGeometricDistortionCorrectionSupported {
+                    device.isGeometricDistortionCorrectionEnabled = false
+                }
                 let ranges = device.activeFormat.videoSupportedFrameRateRanges
                 let minRate = ranges.map { $0.minFrameRate }.min() ?? 10.0
                 let maxRate = ranges.map { $0.maxFrameRate }.max() ?? 30.0
@@ -193,11 +196,18 @@ final class SensorManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 device.activeVideoMinFrameDuration = frameDur
                 device.activeVideoMaxFrameDuration = frameDur
                 if device.isFocusModeSupported(.locked) {
-                    // Fixed focus (~1.5-2m hyperfocal) prevents focal length breathing during VIO
-                    device.setFocusModeLocked(lensPosition: 0.72, completionHandler: nil)
+                    // Fixed focus prevents focal-length breathing during VIO
+                    device.setFocusModeLocked(lensPosition: focusLensPosition, completionHandler: nil)
                 }
                 if device.isExposureModeSupported(.continuousAutoExposure) {
                     device.exposureMode = .continuousAutoExposure
+                    // Cap indoor exposure to <=10ms (1/100s) so handheld turns stay sharp with low rolling-shutter skew
+                    let capExp = CMTime(value: 1, timescale: 100)
+                    let minExp = device.activeFormat.minExposureDuration
+                    let maxExp = device.activeFormat.maxExposureDuration
+                    if CMTimeCompare(capExp, minExp) >= 0 && CMTimeCompare(capExp, maxExp) <= 0 {
+                        device.activeMaxExposureDuration = capExp
+                    }
                 }
                 if device.isLowLightBoostSupported {
                     device.automaticallyEnablesLowLightBoostWhenAvailable = false
@@ -230,8 +240,9 @@ final class SensorManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
         let expSec = activeDevice.map { CMTimeGetSeconds($0.exposureDuration) } ?? 0.01
-        // Mid-exposure timestamp on Apple Mach uptime clock (minimizes AE-induced td drift)
-        let tCam = pts + 0.5 * expSec
+        // AVFoundation presentationTimeStamp on iPhone 15 Pro aligns closely with exposure center/readout
+        // (adding +0.5*exp pushed td to -13ms in live testing); online td refines the small ~2-4ms residual.
+        let tCam = pts
 
         var factoryIntr: [Double]? = nil
         if let attachment = CMGetAttachment(sampleBuffer,

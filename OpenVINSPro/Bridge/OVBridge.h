@@ -172,7 +172,8 @@ NS_ASSUME_NONNULL_BEGIN
                                                         cols:(NSInteger)cols
                                                         rows:(NSInteger)rows
                                                  squareSizeM:(double)squareSizeM
-    NS_SWIFT_NAME(solveCameraIntrinsics(withViews:width:height:cols:rows:squareSizeM:));
+                                                   isFisheye:(BOOL)isFisheye
+    NS_SWIFT_NAME(solveCameraIntrinsics(withViews:width:height:cols:rows:squareSizeM:isFisheye:));
 
 /// Session buffer for Stage 4 (Cam-IMU rotation & unsynchronized time offset)
 - (void)resetCamImuCalibBuffer NS_SWIFT_NAME(resetCamImuCalibBuffer());
@@ -193,7 +194,8 @@ NS_ASSUME_NONNULL_BEGIN
                                              intrinsics:(NSArray<NSNumber *> *)intrinsics
                                              distortion:(NSArray<NSNumber *> *)distortion
                                             snapToOrtho:(BOOL)snapToOrtho
-    NS_SWIFT_NAME(solveCamImuCalib(withGyroBias:intrinsics:distortion:snapToOrtho:));
+                                              isFisheye:(BOOL)isFisheye
+    NS_SWIFT_NAME(solveCamImuCalib(withGyroBias:intrinsics:distortion:snapToOrtho:isFisheye:));
 
 @end
 
