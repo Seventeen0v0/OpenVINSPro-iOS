@@ -21,18 +21,25 @@ jobs:
           xcodebuild -version
           brew install cmake ninja xcodegen
 
-      - name: Cache compiled iOS ARM64 C++ dependencies (Eigen, Boost, Ceres, OpenCV, OpenVINS)
+      - name: Restore cached iOS ARM64 C++ dependencies (Eigen, Boost, Ceres, OpenCV, OpenVINS)
         id: cache-deps
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ThirdParty/ios-arm64
-          key: ios-arm64-deps-v1-${{ hashFiles('scripts/build_deps_ios.sh') }}
+          key: ios-arm64-deps-v2-${{ hashFiles('scripts/build_deps_ios.sh') }}
 
       - name: Build OpenVINS + C++ dependencies for iOS ARM64
         if: steps.cache-deps.outputs.cache-hit != 'true'
         run: |
           chmod +x scripts/build_deps_ios.sh
           ./scripts/build_deps_ios.sh
+
+      - name: Save iOS ARM64 C++ dependencies cache immediately
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ThirdParty/ios-arm64
+          key: ${{ steps.cache-deps.outputs.cache-primary-key }}
 
       - name: Generate Xcode project with XcodeGen
         run: |

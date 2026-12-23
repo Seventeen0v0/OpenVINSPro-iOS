@@ -187,6 +187,10 @@ rtxt = ros1.read_text()
 rtxt = re.sub(r'cmake_minimum_required\(VERSION [^\)]+\)', 'cmake_minimum_required(VERSION 3.16)', rtxt)
 rtxt = rtxt.replace('add_library(ov_msckf_lib SHARED ${LIBRARY_SOURCES} ${LIBRARY_HEADERS})',
                     'add_library(ov_msckf_lib STATIC ${LIBRARY_SOURCES} ${LIBRARY_HEADERS})')
+# Drop unused simulation/test executables (on iOS CMake marks executables as MACOSX_BUNDLE requiring BUNDLE DESTINATION)
+marker = '# Make binary files!'
+if marker in rtxt:
+    rtxt = rtxt[:rtxt.index(marker)]
 ros1.write_text(rtxt)
 print("Patched OpenVINS CMakeLists for static iOS ARM64 build.")
 PY
